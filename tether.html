@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SsJjS5lLYVUGb6QCdX4+J1lprnBD4o6eOoWkcR5OOEw='; style-src 'sha256-qlyHCQyGqIi0rZfwQ+xjhkBbRhDQ7dhelE63TXeDYX4='; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-MwaluLXVodJ3xZnuJ5P/zup1oEcbvHFpqqv5MTxkxdU='; style-src 'sha256-qlyHCQyGqIi0rZfwQ+xjhkBbRhDQ7dhelE63TXeDYX4='; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Camera folder</title>
 <style>body{font:15px system-ui;margin:22px;background:#0d0f10;color:#fdfdfc}h1{font-size:20px}button{font:inherit;padding:10px 14px;margin:4px 6px 4px 0;border-radius:10px;border:0}</style></head><body><h1>Camera folder</h1><p id="msg" role="status"></p><button id="again" hidden></button><button id="pick" hidden>Choose folder</button><script>
-/* Waits for a new picture in one folder and hands a smaller copy to the window that opened this one. Nothing is uploaded.
+/* Waits for a new picture in one folder and hands a smaller copy, or the printer's status, to the window that opened this one. Nothing is uploaded.
    The browser remembers which folder was chosen, never a picture. Pictures that were there before are never sent. */
 const $=id=>document.getElementById(id);let job={},dir=null,saved=null,arm=0,done=0,old,size,bad,busy=false;
 try{job=JSON.parse(decodeURIComponent(location.hash.slice(1)))}catch(e){}
@@ -25,8 +25,13 @@ async function look(n){
     done=n;send({photo:c.toDataURL('image/jpeg',.9),arm:n});
   }catch(e){dir=null;say('The folder can no longer be read. Choose it again.');send({state:'folder',arm:n})}finally{busy=false}
 }
+/* The printer's status: one small file with this exact name, written by a script on this computer. */
+async function printer(){
+  if(!dir)return send({printer:'folder'});
+  try{const f=await (await dir.getFileHandle('printer-status.json')).getFile();if(f.size>4000)throw 0;send({printer:JSON.parse(await f.text())})}catch(e){send({printer:'none'})}
+}
 if(ok){
-  addEventListener('message',e=>{if(e.source===window.opener&&e.origin===job.to&&e.data&&e.data.nonce===job.nonce&&e.data.look)look(e.data.look)});
+  addEventListener('message',e=>{if(e.source===window.opener&&e.origin===job.to&&e.data&&e.data.nonce===job.nonce){if(e.data.look)look(e.data.look);if(e.data.printer)printer()}});
   addEventListener('hashchange',()=>location.reload());
   $('pick').onclick=async()=>{try{use(await showDirectoryPicker({id:'badge',mode:'read',startIn:'pictures'}))}catch(e){if(e.name!=='AbortError')say('That folder could not be opened: '+e.name)}};
   $('again').onclick=async()=>{try{if(await saved.requestPermission({mode:'read'})==='granted')use(saved);else say('Chrome was not allowed to read the folder.')}catch(e){say('Choose the folder again.')}};
