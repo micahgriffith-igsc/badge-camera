@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-F6WYwAtmnaJUey8SbRFYP5TygXpMfK2nqRF4OdK2Gbg='; style-src 'sha256-ra4QFTzA1lcHR9ZY250FJoGSLVf/6LIzx/9YFnxT64M='; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Take photo</title>
+<style>body{font:15px system-ui;margin:16px;background:#0d0f10;color:#fdfdfc;text-align:center}canvas{height:70vh;aspect-ratio:4/5;border-radius:12px}button,select{font:inherit;padding:9px 14px;margin:8px;border-radius:10px;border:0;max-width:260px}</style></head><body>
+<canvas id="c" width="480" height="600"></canvas><div><select id="cam" aria-label="Camera"></select><button id="snap" disabled>Take photo</button><button id="use" hidden>Use this photo</button></div><p id="msg" role="status">Starting the camera</p>
+<script>
+/* Holds one picture in memory and hands it to the window that opened it. Nothing is uploaded or stored. */
+const $=id=>document.getElementById(id),v=document.createElement('video'),g=$('c').getContext('2d');let live=true,stream,job={};
+try{job=JSON.parse(decodeURIComponent(location.hash.slice(1)))}catch(e){}
+const ok=/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(job.to||'')&&!!window.opener&&window.top===window;
+v.muted=true;v.playsInline=true;
+function draw(){if(live&&v.videoWidth){const h=v.videoHeight,w=v.videoWidth,k=Math.min(w/4,h/5),cw=k*4,ch=k*5;g.drawImage(v,(w-cw)/2,(h-ch)/2,cw,ch,0,0,480,600);$('snap').disabled=false}requestAnimationFrame(draw)}
+async function start(id){try{if(stream)stream.getTracks().forEach(t=>t.stop());stream=await navigator.mediaDevices.getUserMedia({video:{deviceId:id?{exact:id}:undefined,width:{ideal:1920},height:{ideal:1080}}});v.srcObject=stream;await v.play();
+ const now=stream.getVideoTracks()[0].getSettings().deviceId,all=(await navigator.mediaDevices.enumerateDevices()).filter(d=>d.kind==='videoinput');$('cam').replaceChildren(...all.map(d=>new Option(d.label||'Camera',d.deviceId,false,d.deviceId===now)));$('msg').textContent=ok?'Center the face, then take the photo':'Open this window from the badge page'}catch(e){$('msg').textContent='Camera problem: '+e.name}}
+$('cam').onchange=()=>start($('cam').value);
+$('snap').onclick=()=>{live=!live;$('snap').textContent=live?'Take photo':'Retake';$('use').hidden=live||!ok};
+$('use').onclick=()=>{window.opener.postMessage({nonce:job.nonce,photo:$('c').toDataURL('image/jpeg',.9)},job.to);stream.getTracks().forEach(t=>t.stop());window.close()};
+if(ok){draw();start()}else $('msg').textContent='Open this window from the page that needs the photo';
+</script></body></html>
