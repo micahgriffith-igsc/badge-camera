@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SsJjS5lLYVUGb6QCdX4+J1lprnBD4o6eOoWkcR5OOEw='; style-src 'sha256-qlyHCQyGqIi0rZfwQ+xjhkBbRhDQ7dhelE63TXeDYX4='; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow"><title>Camera folder</title>
+<style>body{font:15px system-ui;margin:22px;background:#0d0f10;color:#fdfdfc}h1{font-size:20px}button{font:inherit;padding:10px 14px;margin:4px 6px 4px 0;border-radius:10px;border:0}</style></head><body><h1>Camera folder</h1><p id="msg" role="status"></p><button id="again" hidden></button><button id="pick" hidden>Choose folder</button><script>
+/* Waits for a new picture in one folder and hands a smaller copy to the window that opened this one. Nothing is uploaded.
+   The browser remembers which folder was chosen, never a picture. Pictures that were there before are never sent. */
+const $=id=>document.getElementById(id);let job={},dir=null,saved=null,arm=0,done=0,old,size,bad,busy=false;
+try{job=JSON.parse(decodeURIComponent(location.hash.slice(1)))}catch(e){}
+const ok=/^https:\/\/[a-z0-9-]+-script\.googleusercontent\.com$/.test(job.to||'')&&!!window.opener&&window.top===window;
+const send=o=>window.opener&&window.opener.postMessage({nonce:job.nonce,...o},job.to),say=t=>{$('msg').textContent=t};
+const db=(mode,f)=>new Promise((yes,no)=>{const o=indexedDB.open('tether',1);o.onupgradeneeded=()=>o.result.createObjectStore('dir');o.onerror=()=>no(o.error);o.onsuccess=()=>{const q=f(o.result.transaction('dir',mode).objectStore('dir'));q.onsuccess=()=>yes(q.result);q.onerror=()=>no(q.error)}});
+async function list(d,deep,at,out){for await(const x of d.values()){if(x.kind==='file')out.set(at+x.name,x);else if(deep)await list(x,deep-1,at+x.name+'/',out)}return out}
+function use(d){dir=d;arm=0;say('Connected to "'+d.name+'". Leave this window open and go back to the dashboard.');$('again').hidden=true;$('pick').textContent='Change folder';db('readwrite',s=>s.put(d,'dir')).catch(()=>{});send({state:'open'})}
+async function look(n){
+  if(!dir)return send({state:'folder',arm:n});if(busy||n===done)return;busy=true;
+  try{const now=await list(dir,2,'',new Map());
+    if(n!==arm){arm=n;old=new Set(now.keys());size={};bad=0;return send({state:'ready',arm:n})}
+    const fresh=[...now].filter(x=>!old.has(x[0])),pics=fresh.filter(x=>/\.jpe?g$/i.test(x[0]));
+    if(!pics.length){if(fresh.some(x=>/\.(cr3|cr2|hif|heif|heic)$/i.test(x[0])))send({state:'raw',arm:n});return}
+    const files=(await Promise.all(pics.map(async x=>[x[0],await x[1].getFile()]))).sort((a,b)=>b[1].lastModified-a[1].lastModified),[name,file]=files[0];
+    if(!file.size||size[name]!==file.size){size[name]=file.size;return} /* still being written */
+    let b;try{b=await createImageBitmap(file)}catch(e){if(++bad>8)send({state:'bad',arm:n});return}
+    const k=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement('canvas');c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(b,0,0,c.width,c.height);b.close();
+    done=n;send({photo:c.toDataURL('image/jpeg',.9),arm:n});
+  }catch(e){dir=null;say('The folder can no longer be read. Choose it again.');send({state:'folder',arm:n})}finally{busy=false}
+}
+if(ok){
+  addEventListener('message',e=>{if(e.source===window.opener&&e.origin===job.to&&e.data&&e.data.nonce===job.nonce&&e.data.look)look(e.data.look)});
+  addEventListener('hashchange',()=>location.reload());
+  $('pick').onclick=async()=>{try{use(await showDirectoryPicker({id:'badge',mode:'read',startIn:'pictures'}))}catch(e){if(e.name!=='AbortError')say('That folder could not be opened: '+e.name)}};
+  $('again').onclick=async()=>{try{if(await saved.requestPermission({mode:'read'})==='granted')use(saved);else say('Chrome was not allowed to read the folder.')}catch(e){say('Choose the folder again.')}};
+  $('pick').hidden=false;say('Choose the folder where EOS Utility saves the pictures.');
+  db('readonly',s=>s.get('dir')).then(d=>{if(d&&!dir){saved=d;$('again').textContent='Connect "'+d.name+'"';$('again').hidden=false;$('pick').textContent='Choose another folder';say('Press Connect to start.')}}).catch(()=>{});
+  send({state:'hello'});
+}else say('Open this window from the page that needs the photo.');
+</script></body></html>
